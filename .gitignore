@@ -7,9 +7,8 @@ venv/
 .venv/
 .vscode/
 
-# Jupyter Notebook extensions
-*.ipynb
 debug*
 data/
 
 uv.lock
+.env
