@@ -31,7 +31,7 @@ pip install finlogic
 ### Requirements
 
 - [Python](https://www.python.org) \>= 3.12
-- [Polars](https://github.com/pola-rs/polars) \>= 1.0.0
+- [Polars](https://github.com/pola-rs/polars) \>= 2.0.0
 
 ---
 

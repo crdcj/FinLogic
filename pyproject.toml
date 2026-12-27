@@ -1,10 +1,10 @@
 [build-system]
-requires = ["uv_build>=0.11.15,<0.12"]
+requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [project]
 name = "FinLogic"
-version = "0.7.1"
+version = "0.7.2"
 description = "Finance toolkit for listed Brazilian companies"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -20,15 +20,16 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "polars>=1.0.0",
+    "polars>=2.0.0,<3",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=8.0.0",
-    "ipykernel>=6.0.0",
+    "pytest>=9.0.0",
+    "ipykernel>=7.0.0",
 ]
 
 [project.urls]

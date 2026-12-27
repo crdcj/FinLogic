@@ -6,7 +6,9 @@ as well as searching for company names in the FinLogic Database and retrieving
 information about the database itself.
 """
 
+from io import BytesIO
 from typing import Literal
+from urllib.request import urlopen
 
 import polars as pl
 
@@ -25,6 +27,17 @@ LANGUAGE_DICT: dict[str, str] = {}
 INDICATORS_DF = pl.DataFrame()
 
 
+def _read_remote_parquet(url: str) -> pl.DataFrame:
+    """Download a parquet file and read it from memory.
+
+    Polars >= 2.0 reads remote parquet files using HTTP suffix ranges, which the
+    GitHub release CDN rejects with a 501 error, so the URL can't be passed
+    directly to pl.read_parquet.
+    """
+    with urlopen(url, timeout=60) as response:
+        return pl.read_parquet(BytesIO(response.read()))
+
+
 def load(is_traded: bool = True, min_volume: int = 100_000):
     """Download and load financial data into memory.
 
@@ -41,12 +54,12 @@ def load(is_traded: bool = True, min_volume: int = 100_000):
     global TRADES_DF, FINANCIALS_DF, LANGUAGE_DF, LANGUAGE_DICT, INDICATORS_DF
     print("✔ Loading financials data...")
     cat_cols = ["name_id", "tax_id", "acc_code", "acc_name"]
-    FINANCIALS_DF = pl.read_parquet(FINANCIALS_URL).with_columns(
+    FINANCIALS_DF = _read_remote_parquet(FINANCIALS_URL).with_columns(
         pl.col(cat_cols).cast(pl.String)
     )
     print("✔ Loading trading data...")
     TRADES_DF = (
-        pl.read_parquet(TRADES_URL)
+        _read_remote_parquet(TRADES_URL)
         .filter(pl.col("volume") >= min_volume)
         .sort("trade_date")
         .unique(subset=["cvm_id"], keep="last", maintain_order=True)
@@ -55,7 +68,7 @@ def load(is_traded: bool = True, min_volume: int = 100_000):
         traded_cvm_ids = TRADES_DF["cvm_id"].to_list()
         FINANCIALS_DF = FINANCIALS_DF.filter(pl.col("cvm_id").is_in(traded_cvm_ids))
     print('✔ Loading "language" data...')
-    LANGUAGE_DF = pl.read_parquet(LANGUAGE_DATA_URL)
+    LANGUAGE_DF = _read_remote_parquet(LANGUAGE_DATA_URL)
     LANGUAGE_DICT = dict(
         zip(
             LANGUAGE_DF["pt"].to_list(),
