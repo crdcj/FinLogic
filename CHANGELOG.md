@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.0
+
+Fixes four bugs. The first two change results for the arguments described below;
+results with the default arguments are the same as in 0.7.2.
+
+- `Company.tax_rate` is now applied to `return_on_assets`, `return_on_equity` and
+  `roic` in `Company.indicators()`. It used to be ignored, and the default rate
+  of 34% was always used. If you set another rate, these three indicators change.
+  `rank()` still uses 34% for all companies.
+- `rank(is_consolidated=False)` now includes companies that publish both
+  consolidated and separate statements. It used to rank only the few companies
+  without consolidated ones.
+- `search_company()` now finds companies that are not traded when the data was
+  loaded with `load(is_traded=False)`. Their `segment`, `is_restructuring` and
+  `most_traded_stock` are null.
+- `Company.report()` raises `ValueError`, as documented, for an unknown
+  `report_type`. It used to raise `KeyError`. The documentation no longer lists
+  `comprehensive_income` and `added_value`, which were never available.
+
 ## 0.7.2
 
 Fixes `fl.load()`, which failed with an HTTP 501 error on every new installation

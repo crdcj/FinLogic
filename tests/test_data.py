@@ -40,3 +40,23 @@ def test_load_is_traded_false_loads_more_companies():
     all_count = data.FINANCIALS_DF["cvm_id"].n_unique()
 
     assert all_count > traded_count
+
+
+def test_search_company_finds_non_traded_companies():
+    """Test that every loaded company can be found, even if it isn't traded."""
+    fl.load(is_traded=False)
+    try:
+        found = fl.search_company("")
+        assert found["cvm_id"].n_unique() == data.FINANCIALS_DF["cvm_id"].n_unique()
+        assert found["most_traded_stock"].null_count() > 0
+    finally:
+        fl.load()
+
+
+def test_rank_separate_includes_companies_with_both_methods():
+    """Test that companies with consolidated data are also ranked as separate."""
+    ranking = fl.rank(n=1_000, is_consolidated=False)
+    assert not ranking["is_consolidated"].any()
+    # Petrobras publishes both consolidated and separate statements
+    assert 9512 in ranking["cvm_id"]
+    assert ranking["cvm_id"].is_unique().all()

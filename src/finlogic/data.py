@@ -131,13 +131,15 @@ def search_company(
 
     Returns:
         pl.DataFrame: A DataFrame with columns 'name_id', 'cvm_id', 'tax_id',
-            'segment', 'is_restructuring', 'most_traded_stock'.
+            'segment', 'is_restructuring', 'most_traded_stock'. The last three
+            are null for companies that are not traded.
     """
     search_cols = ["name_id", "cvm_id", "tax_id"]
     df = (
         FINANCIALS_DF.select(search_cols)
         .unique(subset=["cvm_id"], maintain_order=True)
-        .join(TRADES_DF, on="cvm_id")
+        .join(TRADES_DF, on="cvm_id", how="left")
+        .sort("most_traded_stock", "cvm_id", nulls_last=True)
     )
     match search_by:
         case "name_id":
@@ -177,6 +179,9 @@ def rank(
         segment (str): The segment to be ranked. Defaults to None, which
             returns the top n companies in all segments.
         n (int): The number of companies to be returned. Defaults to 10.
+        is_consolidated (bool): Whether to rank by consolidated or separate
+            statements. Companies without the chosen one in their latest period
+            are left out. Defaults to True.
         rank_by (str): The indicator to be used for ranking. Defaults to
             'operating_margin'. Valid values are 'total_assets', 'equity',
             'revenues', 'gross_profit', 'ebit', 'ebt', 'net_income',
@@ -199,14 +204,18 @@ def rank(
         pl.lit(True) if segment is None else pl.col("segment").str.contains(segment)
     )
     df = (
-        FINANCIALS_DF.sort("cvm_id", "period_end", "is_consolidated")
+        FINANCIALS_DF.filter(
+            pl.col("period_end") == pl.col("period_end").max().over("cvm_id"),
+            pl.col("is_consolidated") == is_consolidated,
+        )
+        .sort("cvm_id")
         .unique(subset=["cvm_id"], keep="last", maintain_order=True)
         .join(TRADES_DF, on="cvm_id")
         .join(
             INDICATORS_DF.select("cvm_id", rank_by, "is_consolidated", "period_end"),
             on=["cvm_id", "period_end", "is_consolidated"],
         )
-        .filter(seg_filter & (pl.col("is_consolidated") == is_consolidated))
+        .filter(seg_filter)
         .sort(rank_by, descending=True)
         .head(n)
         .select(show_cols)

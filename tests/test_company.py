@@ -114,3 +114,26 @@ def test_indicators():
     assert roic_2021_con == 0.2149
     assert revenues_2009_con == 182.8338
     assert total_debt_2015_con == 493.0230
+
+
+def test_tax_rate_changes_after_tax_returns():
+    """Test if the company tax rate is applied to the after-tax indicators."""
+    petro = fl.Company(9512)
+    default = petro.indicators()
+    petro.tax_rate = 0.0
+    tax_exempt = petro.indicators()
+
+    after_tax = ["return_on_assets", "return_on_equity", "roic"]
+    is_after_tax = pl.col("indicator").is_in(after_tax)
+    for period in default.columns[1:]:
+        before = default.filter(is_after_tax)[period]
+        after = tax_exempt.filter(is_after_tax)[period]
+        assert (after * (1 - 0.34)).to_list() == pytest.approx(before.to_list())
+    # The other indicators don't depend on the tax rate
+    assert tax_exempt.filter(~is_after_tax).equals(default.filter(~is_after_tax))
+
+
+def test_report_invalid_type():
+    """Test if an unknown report type raises the documented exception."""
+    with pytest.raises(ValueError, match="report_type"):
+        fl.Company(9512).report("added_value")  # ty: ignore[invalid-argument-type]

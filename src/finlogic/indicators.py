@@ -159,6 +159,12 @@ def build_indicators(financials_df: pl.DataFrame) -> pl.DataFrame:
     return pl.concat([dfai, dfqi]).sort("cvm_id", "is_consolidated", "period_end")
 
 
+def adjust_tax_rate(df: pl.DataFrame, tax_rate: float) -> pl.DataFrame:
+    """Replace the default tax rate used in the after-tax returns."""
+    after_tax_cols = ["return_on_assets", "return_on_equity", "roic"]
+    return df.with_columns(pl.col(after_tax_cols) * ((1 - tax_rate) / (1 - TAX_RATE)))
+
+
 def adjust_unit(df: pl.DataFrame, unit: float) -> pl.DataFrame:
     currency_cols = [
         "total_assets",

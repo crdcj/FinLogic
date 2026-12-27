@@ -191,9 +191,9 @@ class Company:
     def tax_rate(self) -> float:
         """Gets or sets company 'tax_rate' property.
 
-        The "tax_rate" is used to calculate some of the company
-        indicators, such as EBIT and net income. The default value
-        is 0.34, which is the standard corporate tax rate in Brazil.
+        The "tax_rate" is used to calculate the after-tax returns shown by
+        indicators(): return_on_assets, return_on_equity and roic. The default
+        value is 0.34, which is the standard corporate tax rate in Brazil.
 
         Returns:
             The tax rate value.
@@ -394,8 +394,6 @@ class Company:
                 - income_statement
                 - cash_flow
                 - earnings_per_share
-                - comprehensive_income,
-                - added_value
             acc_level: Detail level to show for account codes. Options are 0, 1,
                 2, 3 or 4. Defaults to 0. How the values works:
                     0    -> X...       (show all accounts)
@@ -462,6 +460,8 @@ class Company:
             "earnings_per_share": ["3.99"],
             "cash_flow": ["6"],
         }
+        if report_type not in report_types:
+            raise ValueError(f"report_type expects one of {list(report_types)}")
         acc_codes = report_types[report_type]
         df = df.filter(
             pl.any_horizontal(
@@ -516,6 +516,7 @@ class Company:
             pl.col("cvm_id") == self._cvm_id,
             pl.col("is_consolidated") == self._is_consolidated,
         )
+        df = ic.adjust_tax_rate(df, self._tax_rate)
         df = ic.format_indicators(df, unit=self._acc_unit)
         # Columns cvm_id and is_consolidated are redundant for the Company class
         df = df.drop("cvm_id", "is_consolidated")
