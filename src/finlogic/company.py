@@ -128,7 +128,8 @@ class Company:
                 quarter.
 
         Returns:
-            A DataFrame with one row per indicator and one column per period.
+            A DataFrame with one row per period, from the oldest to the latest, and one
+            column per indicator.
         """
         df = (
             _metrics.calculate(self._accounts.lazy(), self.tax_rate)
@@ -138,10 +139,7 @@ class Company:
         return (
             _select_periods(df, years, quarterly)
             .sort("period_end")
-            .select(pl.col("period_end").cast(pl.String), *_metrics.INDICATORS)
-            .transpose(
-                include_header=True, header_name="indicator", column_names="period_end"
-            )
+            .select("period_end", "is_annual", *_metrics.INDICATORS)
         )
 
     def _statement(

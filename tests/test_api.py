@@ -13,8 +13,13 @@ def petrobras() -> fl.Company:
     return fl.Company("PETR4", unit="billion")
 
 
-def value(df: pl.DataFrame, row: str, period: str) -> float:
-    return df.row(by_predicate=pl.nth(0) == row, named=True)[period]
+def value(statement: pl.DataFrame, code: str, period: str) -> float:
+    return statement.row(by_predicate=pl.col("code") == code, named=True)[period]
+
+
+def indicator(df: pl.DataFrame, name: str, period: str) -> float:
+    is_period = pl.col("period_end") == date.fromisoformat(period)
+    return df.row(by_predicate=is_period, named=True)[name]
 
 
 @pytest.mark.parametrize(
@@ -46,21 +51,25 @@ def test_statement_values(petrobras):
 
 def test_indicator_values(petrobras):
     result = petrobras.indicators(years=30)
-    assert value(result, "revenue", "2009-12-31") == pytest.approx(182.8338, abs=5e-5)
-    assert value(result, "debt", "2015-12-31") == pytest.approx(493.0230, abs=5e-5)
-    assert value(result, "roic", "2021-12-31") == pytest.approx(0.2149, abs=5e-5)
+    assert indicator(result, "revenue", "2009-12-31") == pytest.approx(
+        182.8338, abs=5e-5
+    )
+    assert indicator(result, "debt", "2015-12-31") == pytest.approx(493.0230, abs=5e-5)
+    assert indicator(result, "roic", "2021-12-31") == pytest.approx(0.2149, abs=5e-5)
 
     separate = fl.Company("PETR4", unit="billion", consolidated=False)
     result = separate.indicators(years=30)
-    assert value(result, "revenue", "2009-12-31") == pytest.approx(134.0339, abs=5e-5)
-    assert value(result, "debt", "2015-12-31") == pytest.approx(305.3460, abs=5e-5)
-    assert value(result, "roic", "2021-12-31") == pytest.approx(0.1512, abs=5e-5)
+    assert indicator(result, "revenue", "2009-12-31") == pytest.approx(
+        134.0339, abs=5e-5
+    )
+    assert indicator(result, "debt", "2015-12-31") == pytest.approx(305.3460, abs=5e-5)
+    assert indicator(result, "roic", "2021-12-31") == pytest.approx(0.1512, abs=5e-5)
 
 
 def test_ebitda_uses_the_real_depreciation():
     """Vale has other adjustments in the account that Petrobras uses for it."""
     result = fl.Company("VALE3", unit="billion").indicators(years=30)
-    assert value(result, "ebitda", "2025-12-31") == pytest.approx(49.3, abs=0.5)
+    assert indicator(result, "ebitda", "2025-12-31") == pytest.approx(49.3, abs=0.5)
 
 
 def test_statement_periods(petrobras):
@@ -80,10 +89,11 @@ def test_statement_level_and_language(petrobras):
 
 def test_unit_doesnt_change_eps(petrobras):
     raw = fl.Company("PETR4", unit="unit").indicators(years=1)
+    period = str(raw["period_end"][0])
     result = petrobras.indicators(years=1)
-    assert value(raw, "eps", raw.columns[1]) == value(result, "eps", raw.columns[1])
-    assert value(raw, "revenue", raw.columns[1]) == pytest.approx(
-        value(result, "revenue", raw.columns[1]) * 1e9
+    assert indicator(raw, "eps", period) == indicator(result, "eps", period)
+    assert indicator(raw, "revenue", period) == pytest.approx(
+        indicator(result, "revenue", period) * 1e9
     )
 
 
@@ -91,7 +101,7 @@ def test_separate_statements_are_used_without_consolidated_income():
     """TIM's consolidated statements don't cover twelve months."""
     tim = fl.Company("TIMS3")
     assert not tim.is_consolidated
-    assert value(tim.indicators(), "revenue", "2025-12-31") > 20_000
+    assert indicator(tim.indicators(), "revenue", "2025-12-31") > 20_000
 
 
 def test_companies_search():
@@ -131,7 +141,7 @@ def test_company_and_market_indicators_match(petrobras):
     single = petrobras.indicators()
     period = str(row["period_end"])
     for name in ("revenue", "ebitda", "roe", "roic"):
-        assert value(single, name, period) == pytest.approx(row[name])
+        assert indicator(single, name, period) == pytest.approx(row[name])
 
 
 def test_accounts_schema():

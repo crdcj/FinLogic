@@ -53,7 +53,7 @@ How to migrate:
 | `language="portuguese"` | `language="pt"` |
 | `company.report("income_statement", num_years=3)` | `company.income_statement(years=3)` |
 | `company.report("debt")` | `company.balance_sheet()`, filtered by `code` |
-| `company.indicators(num_years=3)` | `company.indicators(years=3)` |
+| `company.indicators(num_years=3)` | `company.indicators(years=3)`, with one row per period |
 
 ## 0.8.0
 
