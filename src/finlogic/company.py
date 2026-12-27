@@ -1,517 +1,206 @@
-"""This module contains the Company class, which provides methods for obtaining
-financial reports and calculating financial indicators for a company. Users can
-set the accounting method, unit, tax rate, and language for the company object.
-
-Classes:
-    Company: Represents a company with its financial information and allows
-    users to generate financial reports and indicators.
-
-Main variables:
-    _df     company dataframe (protected)
-    dfi     function input dataframe
-    dfo     function output dataframe
-"""
+"""Statements and indicators of a single company."""
 
 from typing import Literal
 
 import polars as pl
 
-from . import data as dt
-from . import indicators as ic
+from finlogic import _datasets, _metrics
+from finlogic._queries import UNITS, Unit, accounts, select_basis
 
 
 class Company:
-    """A class to represent a company financial data.
+    """A company, found by one of its tickers, its CVM code or its CNPJ.
 
-     This class provides methods to create financial reports and to calculate
-     financial indicators based on a company's accounting data. The class also
-     has an AI generated dictionary to translate from Portuguese to English.
+    Args:
+        identifier: Ticker ("PETR4"), CVM code (9512) or CNPJ ("33.000.167/0001-01").
+        consolidated: True for consolidated statements, False for separate ones. The
+            default is to use the consolidated ones if the company has them.
+        unit: Unit of the amounts. It doesn't change earnings per share and ratios.
+        language: Language of the account names. The original ones are in Portuguese.
+        tax_rate: Tax rate on EBIT, used in the ROIC. Defaults to 34%, the standard
+            corporate rate in Brazil.
 
     Attributes:
-         identifier: A unique identifier for the company. Both CVM ID (int) and
-            Fiscal ID (str) can be used.
-         is_consolidated: The accounting methods can be either 'con' for consolidated or
-            'sep' for separate. Defaults to 'con' (str).
-         acc_unit: The accounting unit for the financial statements where "t"
-            represents thousands, "m" represents millions and "b" represents
-            billions (int, float or str). Defaults to 1.
-         tax_rate: The tax rate for the company. Defaults to 0.34, which is
-            the standard corporate tax rate in Brazil (float).
-         language: The language for the financial reports. Options are "english"
-            or "portuguese". Defaults to "english" (str).
+        cvm_id (int): Code at CVM, the Brazilian SEC.
+        name (str): Most recent name.
+        cnpj (str): Taxpayer number.
+        ticker (str | None): Most traded ticker.
+        tickers (list[str]): All of its traded tickers.
+        segment (str | None): Segment at B3.
+        is_consolidated (bool): Whether the statements are consolidated.
 
-     Methods:
-         report: Creates a financial report for the company.
-         custom_report: Creates a custom financial report for the company.
-         indicators: Calculates the financial indicators of the company.
+    Raises:
+        KeyError: If there's no such company.
 
-     Raises:
-         ValueError: If the input arguments are invalid.
+    Examples:
+        >>> import finlogic as fl
+        >>> petr = fl.Company("PETR4", unit="billion")  # doctest: +SKIP
+        >>> petr.income_statement(years=3, level=2)  # doctest: +SKIP
     """
 
     def __init__(
         self,
-        identifier: int | str,
-        is_consolidated: bool = True,
-        acc_unit: float | Literal["t", "m", "b"] = 1.0,
-        tax_rate: float = 0.34,
-        language: Literal["english", "portuguese"] = "english",
+        identifier: str | int,
+        *,
+        consolidated: bool | None = None,
+        unit: Unit = "million",
+        language: Literal["en", "pt"] = "en",
+        tax_rate: float = _metrics.TAX_RATE,
     ):
-        """Initializes a new instance of the Company class."""
-        self._initialized = False
-        self.identifier = identifier
-        self.is_consolidated = is_consolidated
-        self.acc_unit = acc_unit
-        self.tax_rate = tax_rate
+        if unit not in UNITS:
+            raise ValueError(f"unit must be one of {list(UNITS)}, not {unit!r}")
+        if language not in {"en", "pt"}:
+            raise ValueError(f"language must be 'en' or 'pt', not {language!r}")
+
+        found = _find(identifier)
+        self.cvm_id: int = found["cvm_id"]
+        self.name: str = found["name"]
+        self.cnpj: str = found["cnpj"]
+        self.ticker: str | None = found["ticker"]
+        self.tickers: list[str] = found["tickers"] or []
+        self.segment: str | None = found["segment"]
+        self.unit: Unit = unit
         self.language = language
-        self._initialized = True
-        # Only set _df after identifier, is_consolidated and acc_unit are setted
-        self._set_df()
+        self.tax_rate = tax_rate
 
-    @property
-    def identifier(self) -> int | str:
-        """Set a unique identifier to select the company in FinLogic Database.
+        rows = accounts().filter(pl.col("cvm_id") == self.cvm_id)
+        self._accounts = select_basis(rows, consolidated).collect()
+        if self._accounts.is_empty():
+            raise KeyError(f"{self.name} has no statements for {consolidated=}")
+        self.is_consolidated: bool = self._accounts["is_consolidated"][0]
 
-        This method sets the company's CVM and fiscal ID based on a given
-        identifier. The identifier can be either the CVM ID or the Fiscal ID
-        (CNPJ). If the identifier is not found in the database, a KeyError is
-        raised.
+    def __repr__(self) -> str:
+        basis = "consolidated" if self.is_consolidated else "separate"
+        return f"<Company {self.ticker or self.cvm_id}: {self.name} ({basis})>"
+
+    def balance_sheet(
+        self, years: int = 5, *, level: int | None = None, quarterly: bool = False
+    ) -> pl.DataFrame:
+        """Assets (codes starting with 1), liabilities and equity (2).
 
         Args:
-            identifier: A unique identifier to select a company in FinLogic
-                Database. Both CVM ID or Fiscal ID can be used. CVM ID
-                (regulator number) must be an integer. Fiscal ID must be a
-                string in 'XX.XXX.XXX/XXXX-XX' format.
+            years: Number of years to show.
+            level: Maximum level of detail. Level 2, for instance, goes down to the
+                accounts such as 1.01. The default is to show all levels.
+            quarterly: Show every quarter instead of only fiscal years and the latest
+                quarter.
 
         Returns:
-            None
-
-        Raises:
-            KeyError: If the given identifier isn't found in Finlogic Database.
+            A DataFrame with one row per account and one column per period, from the
+            oldest to the latest. Accounts not reported in a period, or equal to zero,
+            are null.
         """
-        return self._identifier
+        return self._statement("[12]", years, level, quarterly)
 
-    @identifier.setter
-    def identifier(self, identifier: int | str):
-        id_col = "cvm_id" if isinstance(identifier, int) else "tax_id"
-        df = dt.FINANCIALS_DF.filter(pl.col(id_col) == identifier)
-        if df.is_empty():
-            raise KeyError(f"Company 'identifier' {identifier} not found.")
-        # Companies can be renamed, so take the IDs from the latest report
-        latest = df.sort("period_end", maintain_order=True).row(-1, named=True)
-        self._cvm_id = latest["cvm_id"]
-        self.tax_id = latest["tax_id"]
-        self.name_id = latest["name_id"]
-        self._identifier = identifier
-        # If object was already initialized, reset company dataframe
-        if self._initialized:
-            self._set_df()
+    def income_statement(
+        self, years: int = 5, *, level: int | None = None, quarterly: bool = False
+    ) -> pl.DataFrame:
+        """Income over twelve months. Codes 3.99 are the earnings per share, in BRL.
 
-    @property
-    def is_consolidated(self) -> bool:
-        """Gets or sets the accounting method for registering investments in
-        subsidiaries.
-
-        The "is_consolidated" must be True for consolidated or False for separate.
-        Consolidated accounting combines the financial statements of a parent
-        company and its subsidiaries, while separate accounting keeps them
-        separate. Defaults to 'consolidated'.
-
-        Raises:
-            ValueError: If the accounting method is invalid.
+        See `balance_sheet` for the arguments and the format.
         """
-        return self._is_consolidated
+        return self._statement("3", years, level, quarterly)
 
-    @is_consolidated.setter
-    def is_consolidated(self, value: bool):
-        if not isinstance(value, bool):
-            raise ValueError("Company 'is_consolidated' value is invalid")
-        self._is_consolidated = value
-        # If object was already initialized, reset company dataframe
-        if self._initialized:
-            self._set_df()
+    def cash_flow(
+        self, years: int = 5, *, level: int | None = None, quarterly: bool = False
+    ) -> pl.DataFrame:
+        """Cash flow over twelve months.
 
-    @property
-    def acc_unit(self) -> float:
-        """Gets or sets the accounting unit for the financial statements.
+        See `balance_sheet` for the arguments and the format.
+        """
+        return self._statement("6", years, level, quarterly)
 
-        The "acc_unit" is a constant that will divide all company
-        accounting values. The constant must be a number greater than
-        zero or one of the following strings:
-            - "t" to represent thousands       (1,000)
-            - "m" to represent millions     (1,000,000)
-            - "b" to represent billions (1,000,000,000)
+    def value_added(
+        self, years: int = 5, *, level: int | None = None, quarterly: bool = False
+    ) -> pl.DataFrame:
+        """Wealth generated over twelve months, and how it was distributed.
+
+        See `balance_sheet` for the arguments and the format.
+        """
+        return self._statement("7", years, level, quarterly)
+
+    def indicators(self, years: int = 5, *, quarterly: bool = False) -> pl.DataFrame:
+        """Financial indicators, described in `finlogic.indicators`.
+
+        Args:
+            years: Number of years to show.
+            quarterly: Show every quarter instead of only fiscal years and the latest
+                quarter.
 
         Returns:
-            The current accounting unit.
-
-        Raises:
-            ValueError: If the accounting unit is invalid.
-
-        Examples:
-            To set the accounting unit to millions:
-                company.acc_unit = "m"
-
-            To set the accounting unit to a custom factor, e.g., 10,000:
-                company.acc_unit = 10_000
+            A DataFrame with one row per indicator and one column per period.
         """
-        return self._acc_unit
-
-    @acc_unit.setter
-    def acc_unit(self, value: float | Literal["t", "m", "b"]):
-        match value:
-            case "t":
-                self._acc_unit = 1_000.0
-            case "m":
-                self._acc_unit = 1_000_000.0
-            case "b":
-                self._acc_unit = 1_000_000_000.0
-            case str():  # Add this case to catch invalid strings
-                raise ValueError("Invalid string for Accounting Unit")
-            case v if v > 0:
-                self._acc_unit = float(v)
-            case _:
-                raise ValueError("Accounting Unit is invalid")
-
-        # If object was already initialized, reset company dataframe
-        if self._initialized:
-            self._set_df()
-
-    @property
-    def tax_rate(self) -> float:
-        """Gets or sets company 'tax_rate' property.
-
-        The "tax_rate" is used to calculate the after-tax returns shown by
-        indicators(): return_on_assets, return_on_equity and roic. The default
-        value is 0.34, which is the standard corporate tax rate in Brazil.
-
-        Returns:
-            The tax rate value.
-
-        Raises:
-            ValueError: If the tax rate is not a float between 0 and 1.
-
-        Examples:
-            To set the tax rate to 21%:
-                company.tax_rate = 0.21
-
-            To set the tax rate to 0% (tax exempt):
-                company.tax_rate = 0.0
-        """
-        return self._tax_rate
-
-    @tax_rate.setter
-    def tax_rate(self, value: float):
-        if 0 <= value <= 1:
-            self._tax_rate = value
-        else:
-            raise ValueError("Company 'tax_rate' value is invalid")
-
-    @property
-    def language(self) -> str:
-        """Gets or sets the language of the account names.
-
-        It is the language used in the account names of the financial
-        statements. This property accepts a string representing the
-        desired language. Supported languages are "english" and
-        "portuguese". The default is 'english'.
-
-        Returns:
-            The language used in the account names.
-
-        Raises:
-            KeyError: If the provided language is not supported.
-        """
-
-        return self._language
-
-    @language.setter
-    def language(self, language: Literal["english", "portuguese"]):
-        match language.lower():
-            case "english" | "portuguese":
-                self._language = language.capitalize()
-            case _:
-                raise KeyError(
-                    f"'{language}' not supported. Supported languages: english, portuguese"
-                )
-
-    def _set_df(self) -> None:
-        """Sets the company data frame.
-
-        This method creates a dataframe with the company's financial
-        statements.
-        """
-        df = dt.FINANCIALS_DF.filter(
-            pl.col("cvm_id") == self._cvm_id,
-            pl.col("is_consolidated") == self._is_consolidated,
+        df = (
+            _metrics.calculate(self._accounts.lazy(), self.tax_rate)
+            .with_columns(pl.col(_metrics.AMOUNTS) / UNITS[self.unit])
+            .collect()
         )
-
-        # Adjust for unit change only where it is not EPS (acc_code 3.99...)
-        df = df.with_columns(
-            pl.when(~pl.col("acc_code").str.starts_with("3.99"))
-            .then(pl.col("acc_value") / self._acc_unit)
-            .otherwise(pl.col("acc_value"))
-            .alias("acc_value")
-        )
-
-        self._first_period = df["period_end"].min()
-        self._last_period = df["period_end"].max()
-
-        # Not necessarily there will be a quarterly report for the last period
-        self._last_annual = df.filter(pl.col("is_annual"))["period_end"].max()
-
-        if self._last_period == self._last_annual:
-            self._last_period_type = "annual"
-            self._last_quarterly = None
-        else:
-            self._last_period_type = "quarterly"
-            self._last_quarterly = df.filter(~pl.col("is_annual"))["period_end"].max()
-
-        # Drop columns that are already company attributes or will not be used
-        self._df = df.drop("name_id", "cvm_id", "tax_id", "is_consolidated")
-
-    def info(self) -> pl.DataFrame | None:
-        """Print a concise summary of a company."""
-        if self._df.is_empty():
-            acc_method = "consolidated" if self._is_consolidated else "separate"
-            print("There is no avaible accounting data for:")
-            print(f"    cvm_id = {self._cvm_id} and accounting method = {acc_method}")
-            return None
-        company_info = {
-            "Name": self.name_id,
-            "CVM ID": str(self._cvm_id),
-            "Fiscal ID (CNPJ)": self.tax_id,
-            "Total Accounting Rows": str(len(self._df)),
-            "Selected Accounting Method": "consolidated"
-            if self._is_consolidated
-            else "separate",
-            "Selected Accounting Unit": str(self._acc_unit),
-            "Selected Tax Rate": str(self._tax_rate),
-            "First Report": str(self._first_period),
-            "Last Report": str(self._last_period),
-        }
-        return pl.DataFrame(
-            {
-                "key": list(company_info.keys()),
-                "Company Info": list(company_info.values()),
-            }
-        )
-
-    @staticmethod
-    def _build_report_index(dfi: pl.DataFrame) -> pl.DataFrame:
-        """Build the index for the report. This function is used by the
-        _build_report function. The index is built from the annual reports
-        "acc_code" works as a primary key. Other columns set the preference order
-        """
         return (
-            dfi.select("acc_code", "acc_name", "period_end")
-            .sort("acc_code", "period_end")
-            .unique(subset=["acc_code"], keep="last", maintain_order=True)
-            .select("acc_code", "acc_name")
+            _select_periods(df, years, quarterly)
+            .sort("period_end")
+            .select(pl.col("period_end").cast(pl.String), *_metrics.INDICATORS)
+            .transpose(
+                include_header=True, header_name="indicator", column_names="period_end"
+            )
         )
 
-    def _build_report(self, dfi: pl.DataFrame) -> pl.DataFrame:
-        # Start "dfo" with the index
-        dfo = self._build_report_index(dfi)
-        periods = dfi["period_end"].unique().sort().to_list()
-        for period in periods:
-            df_year = dfi.filter(pl.col("period_end") == period).select(
-                "acc_code", "acc_value"
-            )
-            period_str = period.strftime("%Y-%m-%d")
-            if period == self._last_period and self._last_period_type == "quarterly":
-                period_str += " ltm"
-            df_year = df_year.rename({"acc_value": period_str})
-            dfo = dfo.join(df_year, on="acc_code", how="left")
-        return dfo.fill_null(0).sort("acc_code")
-
-    @staticmethod
-    def _remove_not_last_quarters(df: pl.DataFrame) -> pl.DataFrame:
-        """Remove quarters that are not the last one.
-
-        This function removes quarters that are not the last one.
-        This is useful when generating reports.
-
-        Args:
-            df: Dataframe with the financial statements.
-
-        Returns:
-            Dataframe with the financial statements without the quarters that are not
-            the last one.
-        """
-        max_period = df["period_end"].max()
-        return df.filter(pl.col("is_annual") | (pl.col("period_end") == max_period))
-
-    def report(
-        self,
-        report_type: Literal[
-            "balance_sheet",
-            "assets",
-            "cash",
-            "current_assets",
-            "non_current_assets",
-            "liabilities",
-            "debt",
-            "current_liabilities",
-            "non_current_liabilities",
-            "liabilities_and_equity",
-            "equity",
-            "income_statement",
-            "cash_flow",
-            "earnings_per_share",
-        ],
-        acc_level: Literal[0, 1, 2, 3, 4] = 0,
-        num_years: int = 0,
+    def _statement(
+        self, codes: str, years: int, level: int | None, quarterly: bool
     ) -> pl.DataFrame:
-        """Generate an accounting report for the company.
-
-        This function generates a report representing one of the financial
-        statements for the company adjusted by the attributes passed.
-
-        Args:
-            report_type: Type of financial report to be generated. Options are:
-                - balance_sheet
-                    - assets
-                        - cash
-                        - current_assets,
-                        - non_current_assets
-                    - liabilities
-                        - debt
-                        - current_liabilities
-                        - non_current_liabilities,
-                    - liabilities_and_equity
-                        - equity
-                - income_statement
-                - cash_flow
-                - earnings_per_share
-            acc_level: Detail level to show for account codes. Options are 0, 1,
-                2, 3 or 4. Defaults to 0. How the values works:
-                    0    -> X...       (show all accounts)
-                    1    -> X          (show 1 level)
-                    2    -> X.YY       (show 2 levels)
-                    3    -> X.YY.ZZ    (show 3 levels)
-                    4    -> X.YY.ZZ.WW (show 4 levels)
-            num_years: Number of years to include in the report. Defaults to 0
-                (all years).
-
-        Returns:
-            pl.DataFrame: Generated financial report as a Polars DataFrame.
-
-        Raises:
-            ValueError: If some argument is invalid.
-        """
-        df = self._remove_not_last_quarters(self._df)
-        if acc_level not in {0, 1, 2, 3, 4}:
-            raise ValueError("acc_level expects 0, 1, 2, 3 or 4")
-
-        # Filter dataframe for selected acc_level
-        # Example of an acc_code: "7.08.04.04" -> 4 levels and 3 dots
-        if acc_level:
-            df = df.filter(pl.col("acc_code").str.count_matches("[.]") <= acc_level - 1)
-
-        # Set language
-        if self._language == "English":
-            pt_col = pl.col("acc_name")
-            en_col = pl.col("acc_name").replace_strict(dt.LANGUAGE_DICT, default=None)
-            df = df.with_columns(
-                pl.when(en_col.is_null())
-                .then(pl.lit("(pt) ") + pt_col)
-                .otherwise(en_col)
-                .alias("acc_name")
+        code = pl.col("code")
+        df = self._accounts.filter(code.str.contains(f"^{codes}"))
+        if level is not None:
+            df = df.filter(code.str.count_matches(".", literal=True) < level)
+        divisor = pl.when(code.str.starts_with("3.99")).then(1.0)
+        name = "account" if self.language == "en" else "account_pt"
+        return (
+            _select_periods(df, years, quarterly)
+            .sort("period_end")
+            # Companies renumber their own accounts over time. The same account is the
+            # one with the same name and parent, shown with its latest code.
+            .with_columns(
+                pl.col("code", name)
+                .last()
+                .over(code.str.replace(r"\.\d+$", ""), "account_pt"),
+                value=pl.col("value") / divisor.otherwise(UNITS[self.unit]),
+                period=pl.col("period_end").cast(pl.String),
             )
-
-        """
-        Filter dataframe for selected acc_code
-        df['acc_code'].str[0].unique() -> [1, 2, 3, 4, 5, 6, 7]
-        The first part of 'acc_code' is the report type
-        Table of reports correspondence:
-            1 -> Balance Sheet - Assets
-            2 -> Balance Sheet - Liabilities and Shareholders’ Equity
-            3 -> Income
-            4 -> Comprehensive Income
-            5 -> Changes in Equity
-            6 -> Cash Flow (Indirect Method)
-            7 -> Added Value
-            8 -> Earnings per Share
-        """
-        report_types = {
-            "balance_sheet": ["1", "2"],
-            "assets": ["1"],
-            "cash": ["1.01.01", "1.01.02"],
-            "current_assets": ["1.01"],
-            "non_current_assets": ["1.02"],
-            "liabilities": ["2.01", "2.02"],
-            "debt": ["2.01.04", "2.02.01"],
-            "current_liabilities": ["2.01"],
-            "non_current_liabilities": ["2.02"],
-            "liabilities_and_equity": ["2"],
-            "equity": ["2.03"],
-            "income_statement": ["3"],
-            "earnings_per_share": ["3.99"],
-            "cash_flow": ["6"],
-        }
-        if report_type not in report_types:
-            raise ValueError(f"report_type expects one of {list(report_types)}")
-        acc_codes = report_types[report_type]
-        df = df.filter(
-            pl.any_horizontal(
-                [pl.col("acc_code").str.starts_with(c) for c in acc_codes]
+            .rename({name: "name"})
+            .pivot(
+                "period",
+                index=["code", "name"],
+                values="value",
+                aggregate_function="sum",
             )
+            .rename({"name": "account"})
+            .sort("code", maintain_order=True)
         )
 
-        # Show only selected years
-        all_periods = df["period_end"].unique().sort().to_list()
-        selected_periods = all_periods[-num_years:] if num_years else all_periods
-        df = df.filter(pl.col("period_end").is_in(selected_periods))
 
-        return self._build_report(df)
+def _select_periods(df: pl.DataFrame, years: int, quarterly: bool) -> pl.DataFrame:
+    if years < 1:
+        raise ValueError(f"years must be positive, not {years}")
+    end = pl.col("period_end")
+    if quarterly:
+        return df.filter(end > end.max().dt.offset_by(f"-{years}y").dt.month_end())
+    df = df.filter(pl.col("is_annual") | (end == end.max()))
+    first_annual = (
+        df.filter("is_annual")["period_end"].unique().sort().tail(years).min()
+    )
+    return df if first_annual is None else df.filter(end >= first_annual)
 
-    def custom_report(
-        self,
-        acc_list: list[str],
-        num_years: int = 0,
-    ) -> pl.DataFrame:
-        """Generate a financial report from custom list of accounting codes
 
-        Args:
-            acc_list: A list of strings containg accounting codes to be used
-                in the report
-            num_years: Select how many years to show in the report.
-                Defaults to 0 (show all years)
-
-        Returns:
-            pl.DataFrame: Generated financial report as a Polars DataFrame.
-
-        Raises:
-            ValueError: If some argument is invalid.
-        """
-        df_bs = self.report("balance_sheet", num_years=num_years)
-        df_is = self.report("income_statement", num_years=num_years)
-        df_cf = self.report("cash_flow", num_years=num_years)
-        return pl.concat([df_bs, df_is, df_cf]).filter(
-            pl.col("acc_code").is_in(acc_list)
+def _find(identifier: str | int) -> dict:
+    text = str(identifier).strip().upper()
+    digits = text.translate(str.maketrans("", "", "./-"))
+    cnpj = pl.col("cnpj").str.replace_all(r"\D", "")
+    match = pl.col("tickers").list.contains(text) | (cnpj == digits)
+    if digits.isdecimal():
+        match |= pl.col("cvm_id") == int(digits)
+    df = _datasets.scan("companies").filter(match).collect()
+    if df.is_empty():
+        raise KeyError(
+            f"No company with ticker, CVM code or CNPJ {identifier!r}. "
+            "Look for it by name with finlogic.companies(search)."
         )
-
-    def indicators(self, num_years: int = 0) -> pl.DataFrame:
-        """Calculate the company main operating indicators.
-
-        Args:
-            num_years: Number of years to consider for calculation. If 0, use
-                all available years. Defaults to 0.
-
-        Returns:
-            pl.DataFrame: Dataframe containing calculated financial indicators.
-        """
-        df = dt.INDICATORS_DF.filter(
-            pl.col("cvm_id") == self._cvm_id,
-            pl.col("is_consolidated") == self._is_consolidated,
-        )
-        df = ic.adjust_tax_rate(df, self._tax_rate)
-        df = ic.format_indicators(df, unit=self._acc_unit)
-        # Columns cvm_id and is_consolidated are redundant for the Company class
-        df = df.drop("cvm_id", "is_consolidated")
-        # Show only the selected number of years
-        if num_years > 0:
-            period_cols = df.columns[1:]  # everything after "indicator"
-            df = df.select(["indicator"] + period_cols[-num_years:])
-        return df
+    return df.row(0, named=True)

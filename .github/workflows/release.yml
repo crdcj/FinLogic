@@ -48,7 +48,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv build --no-sources --clear
       - name: Testar o pacote gerado
-        run: uv run --isolated --no-project --with dist/*.whl python -c "import finlogic as fl; fl.load()"
+        run: uv run --isolated --no-project --with dist/*.whl python -c "import finlogic as fl; fl.indicators()"
       - run: uv publish --trusted-publishing always
 
   release-github:

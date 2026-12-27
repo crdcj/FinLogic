@@ -1,16 +1,15 @@
-# -*- coding: utf-8 -*-
-#
-# FinLogic - Brazilian Company Financial Data
-# https://github.com/crdcj/FinLogic
-#
-# Copyright 2024 Carlos Carvalho
-#
+"""Financial statements and indicators of the companies listed in Brazil."""
+
 from importlib.metadata import version
 
-from .company import Company
-from .data import info, load, rank, search_company, search_segment
+from finlogic._datasets import refresh
+from finlogic._queries import accounts, companies, indicators
+from finlogic.company import Company
 
-__version__ = version("FinLogic")
-__author__ = "Carlos Carvalho"
+__version__ = version("finlogic")
 
-__all__ = ["Company", "load", "search_company", "info", "search_segment", "rank"]
+__all__ = ["Company", "accounts", "companies", "indicators", "refresh"]
+
+
+def __dir__() -> list[str]:
+    return [*__all__, "__version__"]
