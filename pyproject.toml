@@ -30,7 +30,20 @@ dependencies = [
 dev = [
     "pytest>=9.0.0",
     "ipykernel>=7.0.0",
+    "ruff>=0.17.0",
+    "ty>=1.5.0",
 ]
 
 [project.urls]
 repository = "https://github.com/crdcj/FinLogic"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+preview = true
+select = ["I", "F", "E", "W", "PL", "PT"]
+ignore = ["E501", "PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]

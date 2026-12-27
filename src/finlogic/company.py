@@ -413,7 +413,7 @@ class Company:
             ValueError: If some argument is invalid.
         """
         df = self._remove_not_last_quarters(self._df)
-        if acc_level not in [0, 1, 2, 3, 4]:
+        if acc_level not in {0, 1, 2, 3, 4}:
             raise ValueError("acc_level expects 0, 1, 2, 3 or 4")
 
         # Filter dataframe for selected acc_level

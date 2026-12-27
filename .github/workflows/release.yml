@@ -1,0 +1,67 @@
+# Publica uma versão a partir de uma tag vX.Y.Z: verifica, envia ao PyPI e cria
+# a Release no GitHub. O procedimento está em AGENTS.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Conferir tag, versão e notas
+        run: |
+          versao="${TAG#v}"
+          test "$(uv version --short)" = "$versao" \
+            || { echo "Tag $TAG difere da versão do pyproject.toml"; exit 1; }
+          grep -qxF "## $versao" CHANGELOG.md \
+            || { echo "Falta a seção '## $versao' no CHANGELOG.md"; exit 1; }
+
+  verificar:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: write  # exigido pelo job manter-ativo, que não roda aqui
+
+  pypi:
+    needs: [conferir, verificar]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write  # Trusted Publishing, sem token
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build --no-sources --clear
+      - name: Testar o pacote gerado
+        run: uv run --isolated --no-project --with dist/*.whl python -c "import finlogic as fl; fl.load()"
+      - run: uv publish --trusted-publishing always
+
+  release-github:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Criar Release com as notas do CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="${TAG#v}"
+          awk -v v="$versao" '/^## /{p=($2==v); next} p' CHANGELOG.md > notas.md
+          gh release create "$TAG" --title "FinLogic $versao" --notes-file notas.md

@@ -70,7 +70,7 @@ fl.info()
 
 ```python
 # Search for a company in database:
-fl.search_company('petro')
+fl.search_company("petro")
 ```
 
 | name_id                            | cvm_id | tax_id             | segment        | is_restructuring | most_traded_stock |
@@ -96,7 +96,7 @@ fl.search_company(search_by="segment", search_value="electric")
 
 ```python
 # Rank companies by a given indicator:
-fl.rank(segment='electric utilities', rank_by='roic')
+fl.rank(segment="electric utilities", rank_by="roic")
 ```
 | name_id                                | most_traded_stock | cvm_id | segment            | period_end |     roic |
 |:---------------------------------------|:------------------|-------:|:-------------------|:-----------|---------:|
@@ -118,13 +118,13 @@ The Company Class allows you to easily access financial data from Brazilian comp
 ```python
 # Create a Company object to acces its financial data:
 # Both CVM (regulator) ID or Fiscal ID can be used as an identifier.
-petro = fl.Company(9512, is_consolidated=False, acc_unit='m')
+petro = fl.Company(9512, is_consolidated=False, acc_unit="m")
 
 # Change company accounting method back to consolidated (default):
 petro.is_consolidated = True
 
 # Change company accounting unit to billion (default is 1):
-petro.acc_unit = 'b'
+petro.acc_unit = "b"
 
 # Show company info:
 petro.info()
@@ -144,10 +144,10 @@ petro.info()
 
 ```python
 # Show company assets in Brazilian currency:
-petro.report(report_type='assets')
+petro.report(report_type="assets")
 
 # Show company liabilities with custom arguments:
-petro.report(report_type='debt', acc_level=4, num_years=3)
+petro.report(report_type="debt", acc_level=4, num_years=3)
 ```
 
 | acc_code   | acc_name            | 2020-12-31 | 2021-12-31 | 2022-12-31 |
@@ -164,7 +164,7 @@ petro.report(report_type='debt', acc_level=4, num_years=3)
 ```python
 # Change account names to Portuguese:
 petro.language = "portuguese"
-petro.report(report_type='debt', acc_level=4, num_years=3)
+petro.report(report_type="debt", acc_level=4, num_years=3)
 ```
 
 | acc_code   | acc_name                       | 2020-12-31 | 2021-12-31 | 2022-12-31 |

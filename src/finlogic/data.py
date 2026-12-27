@@ -51,7 +51,7 @@ def load(is_traded: bool = True, min_volume: int = 100_000):
     Returns:
         None
     """
-    global TRADES_DF, FINANCIALS_DF, LANGUAGE_DF, LANGUAGE_DICT, INDICATORS_DF
+    global TRADES_DF, FINANCIALS_DF, LANGUAGE_DF, LANGUAGE_DICT, INDICATORS_DF  # noqa: PLW0603
     print("✔ Loading financials data...")
     cat_cols = ["name_id", "tax_id", "acc_code", "acc_name"]
     FINANCIALS_DF = _read_remote_parquet(FINANCIALS_URL).with_columns(

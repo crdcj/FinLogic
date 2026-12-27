@@ -1,0 +1,59 @@
+# Verifica o projeto a cada push na main, em pull requests, toda semana e antes
+# de cada publicação. A execução semanal detecta quebras causadas por versões
+# novas do Polars ou por problemas nos dados publicados em finlogic-data.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run ty check
+
+  testes:
+    name: testes (Python ${{ matrix.python }}, ${{ matrix.resolucao }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As versões mínimas declaradas no pyproject.toml.
+          - { python: "3.12", resolucao: lowest-direct }
+          # As mais novas, que é o que recebe quem instala hoje.
+          - { python: "3.15", resolucao: highest }
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      UV_RESOLUTION: ${{ matrix.resolucao }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync
+      - run: uv run pytest
+
+  # O GitHub desativa agendamentos após 60 dias sem atividade no repositório.
+  # Reativar o próprio workflow reinicia essa contagem.
+  manter-ativo:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow enable ci.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
