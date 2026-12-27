@@ -93,26 +93,16 @@ class Company:
 
     @identifier.setter
     def identifier(self, identifier: int | str):
-        # Create custom data frame for ID selection
-        if isinstance(identifier, int):
-            df = (
-                dt.FINANCIALS_DF.select("cvm_id", "tax_id", "name_id")
-                .filter(pl.col("cvm_id") == identifier)
-                .unique()
-            )
-        else:
-            df = (
-                dt.FINANCIALS_DF.select("cvm_id", "tax_id", "name_id")
-                .filter(pl.col("tax_id") == identifier)
-                .unique()
-            )
-        if not df.is_empty():
-            self._cvm_id = df["cvm_id"][0]
-            self.tax_id = df["tax_id"][0]
-            self.name_id = df["name_id"][0]
-            self._identifier = identifier
-        else:
+        id_col = "cvm_id" if isinstance(identifier, int) else "tax_id"
+        df = dt.FINANCIALS_DF.filter(pl.col(id_col) == identifier)
+        if df.is_empty():
             raise KeyError(f"Company 'identifier' {identifier} not found.")
+        # Companies can be renamed, so take the IDs from the latest report
+        latest = df.sort("period_end", maintain_order=True).row(-1, named=True)
+        self._cvm_id = latest["cvm_id"]
+        self.tax_id = latest["tax_id"]
+        self.name_id = latest["name_id"]
+        self._identifier = identifier
         # If object was already initialized, reset company dataframe
         if self._initialized:
             self._set_df()

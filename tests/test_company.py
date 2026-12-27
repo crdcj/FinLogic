@@ -137,3 +137,10 @@ def test_report_invalid_type():
     """Test if an unknown report type raises the documented exception."""
     with pytest.raises(ValueError, match="report_type"):
         fl.Company(9512).report("added_value")  # ty: ignore[invalid-argument-type]
+
+
+def test_renamed_company_uses_latest_name():
+    """Test if a renamed company is always shown with its most recent name."""
+    # Formerly CENTRAIS ELET BRAS S.A. - ELETROBRAS
+    names = {fl.Company(2437).name_id for _ in range(20)}
+    assert names == {"AXIA ENERGIA S.A."}

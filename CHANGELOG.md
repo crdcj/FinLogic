@@ -2,7 +2,7 @@
 
 ## 0.8.0
 
-Fixes four bugs. The first two change results for the arguments described below;
+Fixes five bugs. The first two change results for the arguments described below;
 results with the default arguments are the same as in 0.7.2.
 
 - `Company.tax_rate` is now applied to `return_on_assets`, `return_on_equity` and
@@ -18,6 +18,8 @@ results with the default arguments are the same as in 0.7.2.
 - `Company.report()` raises `ValueError`, as documented, for an unknown
   `report_type`. It used to raise `KeyError`. The documentation no longer lists
   `comprehensive_income` and `added_value`, which were never available.
+- `Company.name_id` is always the most recent name of a renamed company. It used
+  to vary between calls.
 
 ## 0.7.2
 
